@@ -1,6 +1,6 @@
 // The application (macOS, Windows): JUCE's standalone window, except that it opens the audio input only when
-// "Audio input" is chosen in the page. JUCE's own application opens it at launch: macOS then asks for the microphone
-// before showing the window, for an input that most sounds do not use.
+// "Audio input" is chosen in the page, and starts the audio after the window. JUCE's own application opens the input at
+// launch: macOS then asks for the microphone before any window, for an input that most sounds do not use.
 #include "PluginProcessor.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -36,20 +36,23 @@ public:
     {
         if (juce::Desktop::getInstance().getDisplays().displays.isEmpty()) { quit(); return; }
         auto* settings = properties.getUserSettings();
-        const bool chosenHere = prepareSetup (*settings);
+        // The window first, the audio a moment later: macOS asks for the microphone, and waits for the answer, even to play
+        // through a device that merely has inputs (an audio interface). The user then sees what is asking.
+        wanted = findSetup (*settings);
+        const juce::XmlElement none ("DEVICESETUP");
+        settings->setValue (setupKey, &none);
         window = std::make_unique<juce::StandaloneFilterWindow> (getApplicationName(),
             juce::LookAndFeel::getDefaultLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId), settings, false);
-        // unless the user changes it, the next launch looks for the default output again
-        if (auto xml = window->getDeviceManager().createStateXml(); chosenHere && xml != nullptr) settings->setValue (autoSetupKey, xml.get());
-        else settings->removeValue (autoSetupKey);
+        settings->setValue (setupKey, wanted.get());
         window->setVisible (true);
-        startTimerHz (5);
+        startTimer (1500);
     }
 
     void shutdown() override
     {
         stopTimer();
         window = nullptr;
+        if (wanted != nullptr) properties.getUserSettings()->setValue (setupKey, wanted.get()); // closed before the audio started
         properties.saveIfNeeded();
     }
 
@@ -63,9 +66,8 @@ public:
     }
 
 private:
-    /** Writes the devices to open at launch: an output and no input. True when the output is the system's default one,
-        false when the user chose it. */
-    static bool prepareSetup (juce::PropertySet& settings)
+    /** The devices to open at launch: an output and no input. The output is the one the user chose, else the system's. */
+    std::unique_ptr<juce::XmlElement> findSetup (juce::PropertySet& settings)
     {
         settings.setValue (muteKey, false); // nothing to mute, so no warning at the top of the window
         auto xml = settings.getXmlValue (setupKey);
@@ -75,21 +77,37 @@ private:
             const auto in = xml->getStringAttribute (inputAttr);
             if (in.isNotEmpty()) settings.setValue (inputKey, in);
             xml->removeAttribute (inputAttr); xml->removeAttribute (inChansAttr);
-            if (xml->getStringAttribute (outputAttr).isNotEmpty()) { settings.setValue (setupKey, xml.get()); return false; }
+            if (xml->getStringAttribute (outputAttr).isNotEmpty()) { chosenByUser = true; return xml; }
         }
-        juce::AudioDeviceManager probe;
-        probe.initialiseWithDefaultDevices (0, 2);
-        juce::XmlElement fresh ("DEVICESETUP");
-        fresh.setAttribute ("deviceType", probe.getCurrentAudioDeviceType());
-        fresh.setAttribute (outputAttr, probe.getAudioDeviceSetup().outputDeviceName);
+        auto fresh = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+        juce::AudioDeviceManager probe; // lists the devices without opening one
+        for (auto* type : probe.getAvailableDeviceTypes())
+        {
+            const auto names = type->getDeviceNames (false);
+            if (names.isEmpty()) continue;
+            fresh->setAttribute ("deviceType", type->getTypeName());
+            fresh->setAttribute (outputAttr, names[juce::jmax (0, type->getDefaultDeviceIndex (false))]);
+            break;
+        }
         if (xml != nullptr) // the MIDI keyboards stay
-            for (auto* m : xml->getChildWithTagNameIterator ("MIDIINPUT")) fresh.addChildElement (new juce::XmlElement (*m));
-        settings.setValue (setupKey, &fresh);
-        return true;
+            for (auto* m : xml->getChildWithTagNameIterator ("MIDIINPUT")) fresh->addChildElement (new juce::XmlElement (*m));
+        return fresh;
+    }
+
+    void startAudio()
+    {
+        auto* settings = properties.getUserSettings();
+        wanted = nullptr;
+        window->pluginHolder->reloadAudioDeviceState (true, {}, nullptr);
+        // unless the user changes it, the next launch looks for the system's output again
+        if (auto xml = window->getDeviceManager().createStateXml(); ! chosenByUser && xml != nullptr) settings->setValue (autoSetupKey, xml.get());
+        else settings->removeValue (autoSetupKey);
+        startTimerHz (5);
     }
 
     void timerCallback() override
     {
+        if (wanted != nullptr) { startAudio(); return; }
         auto* p = dynamic_cast<WAProcessor*> (window->getAudioProcessor()); // another one after "Reset to default state"
         const bool want = p != nullptr && p->listensToInput();
         if (want == listening) return;
@@ -133,7 +151,8 @@ private:
 
     juce::ApplicationProperties properties;
     std::unique_ptr<juce::StandaloneFilterWindow> window;
-    bool listening = false, opened = false;
+    std::unique_ptr<juce::XmlElement> wanted; // until the audio starts
+    bool chosenByUser = false, listening = false, opened = false;
 };
 }
 

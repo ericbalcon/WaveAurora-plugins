@@ -19,3 +19,4 @@ User presets: Documents/TripperMusic/WaveAurora/Presets (shared by the plug-ins 
 
 The application opens your microphone or audio interface only when you choose Audio input in its list of input
 sounds. It stays muted, against howling, until you untick Mute audio input in Options > Audio/MIDI Settings.
+If you play through an audio interface that has inputs, macOS may ask for the microphone at launch: you can refuse.

@@ -267,6 +267,7 @@ jobs:
 
       - name: Screenshot of the installed app, and script errors of the interface
         run: |
+          system_profiler SPAudioDataType || true
           open /Applications/WaveAurora.app
           sleep 15
           screencapture -x ui-shot.png || true
@@ -318,6 +319,7 @@ jobs:
           ./tool/WaveAuroraPluginHost $L/Components/WaveAurora.component $L/VST3/WaveAurora.vst3
       - name: The app and its interface on Intel
         run: |
+          system_profiler SPAudioDataType || true
           open /Applications/WaveAurora.app
           sleep 20
           screencapture -x ui-shot-intel.png || true
