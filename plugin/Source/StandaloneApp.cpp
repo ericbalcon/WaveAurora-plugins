@@ -77,7 +77,7 @@ private:
             const auto in = xml->getStringAttribute (inputAttr);
             if (in.isNotEmpty()) settings.setValue (inputKey, in);
             xml->removeAttribute (inputAttr); xml->removeAttribute (inChansAttr);
-            if (xml->getStringAttribute (outputAttr).isNotEmpty()) { chosenByUser = true; return xml; }
+            if (xml->getStringAttribute (outputAttr).isNotEmpty()) { chosenByUser = true; settings.removeValue (autoSetupKey); return xml; }
         }
         auto fresh = std::make_unique<juce::XmlElement> ("DEVICESETUP");
         juce::AudioDeviceManager probe; // lists the devices without opening one
@@ -91,6 +91,7 @@ private:
         }
         if (xml != nullptr) // the MIDI keyboards stay
             for (auto* m : xml->getChildWithTagNameIterator ("MIDIINPUT")) fresh->addChildElement (new juce::XmlElement (*m));
+        settings.setValue (autoSetupKey, fresh.get());
         return fresh;
     }
 
@@ -100,8 +101,8 @@ private:
         wanted = nullptr;
         window->pluginHolder->reloadAudioDeviceState (true, {}, nullptr);
         // unless the user changes it, the next launch looks for the system's output again
-        if (auto xml = window->getDeviceManager().createStateXml(); ! chosenByUser && xml != nullptr) settings->setValue (autoSetupKey, xml.get());
-        else settings->removeValue (autoSetupKey);
+        if (auto xml = window->getDeviceManager().createStateXml(); ! chosenByUser && xml != nullptr)
+            for (auto* key : { setupKey, autoSetupKey }) settings->setValue (key, xml.get()); // both now: a crash must not look like a choice
         startTimerHz (5);
     }
 
