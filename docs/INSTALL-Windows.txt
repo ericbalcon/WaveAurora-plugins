@@ -1,0 +1,8 @@
+WaveAurora for Windows (64-bit, Windows 10 or later)
+
+VST3: copy the folder WaveAurora.vst3 to
+      C:\Program Files\Common Files\VST3\
+      then rescan the plug-ins in your DAW.
+Standalone: run WaveAurora.exe from any folder. Audio and MIDI devices: Options, at the top of the window.
+User presets: Documents\TripperMusic\WaveAurora\Presets (shared by the plug-in and the app).
+The interface uses Microsoft Edge WebView2, included in Windows 10 / 11.

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>WaveAurora</title>
+  <options customize="allow" require-scripts="false" hostArchitectures="x86_64,arm64"/>
+  <volume-check><allowed-os-versions><os-version min="10.13"/></allowed-os-versions></volume-check>
+  <choices-outline><line choice="au"/><line choice="vst3"/><line choice="app"/></choices-outline>
+  <choice id="au" title="Audio Unit (Logic Pro, GarageBand)"><pkg-ref id="com.trippermusic.waveaurora.au"/></choice>
+  <choice id="vst3" title="VST3"><pkg-ref id="com.trippermusic.waveaurora.vst3"/></choice>
+  <choice id="app" title="WaveAurora standalone application"><pkg-ref id="com.trippermusic.waveaurora.app"/></choice>
+  <pkg-ref id="com.trippermusic.waveaurora.au" version="@VERSION@">au.pkg</pkg-ref>
+  <pkg-ref id="com.trippermusic.waveaurora.vst3" version="@VERSION@">vst3.pkg</pkg-ref>
+  <pkg-ref id="com.trippermusic.waveaurora.app" version="@VERSION@">app.pkg</pkg-ref>
+</installer-gui-script>

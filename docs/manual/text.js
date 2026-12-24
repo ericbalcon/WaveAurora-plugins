@@ -1,0 +1,81 @@
+'use strict';
+// Words that the page does not hold. Everything else (names, ranges, tips, lists) is read from the page itself.
+exports.voices = {
+  Angels: 'A choir of women, five singers to a note, each with her own vibrato and place on the stage. The first voice to try under anything.',
+  Monks: 'The choir of men. With Depth up, an octave below joins in and the throats start to rattle.',
+  Throat: 'Throat singing: one low drone, and a whistled harmonic that moves above it. Draw a Texture curve in steps on Harmonic to make it sing a tune.',
+  Kulning: 'The high call of the herders, alone over the valley. It sings one note at a time and avoids those that would rub against the chord.',
+  Breath: 'Someone breathes in, waits, breathes out, in time with the song. Voice turns the breath out into a sigh on the note.',
+  Whisper: 'Voices in the dark, without words. It has no pitch: Transpose is dimmed until you raise Strings.',
+  Violins: 'A section of violins. Bow goes from a veiled sound to the edge of the bridge.',
+  Cellos: 'The low strings of the orchestra. A good bass for most sounds.',
+  Fiddle: 'One player, with strings under the bridge that ring along, like a nyckelharpa.',
+  Harp: 'Plucked strings that ring for several seconds and blend, low ones on the left, high ones on the right. The harp always plays an arpeggio, and Flow is its speed.',
+  Dulcimer: 'Hammered double strings. With a felt hammer it is a small, soft piano; with wood it is a true dulcimer.',
+  Flute: 'A wooden whistle. Ornaments adds the quick notes from above that Irish players use to open a note.',
+  Horns: 'A section of low brass. With Swell up, each note opens slowly, up to a long crescendo.',
+  Pipes: 'A chanter that never stops for breath, over three drones.',
+  Bells: 'From a church tower to a bar of bright metal. The bells are struck: on Hold they sound once for each chord, so choose an arpeggio.',
+  Glass: 'Wet fingers on crystal glasses, then singing bowls as Bowl goes up.',
+  Wind: 'Two resonances that wander in the noise. Howl sharpens them into a whistle.',
+  Rain: 'From a few drops to a storm, on frozen ground or on open water.',
+  Ice: 'Crystals that ring at random on the notes of the chord, and a frozen lake that cracks.',
+  Fire: 'Embers that burst in clusters over the breathing of the flames.',
+  Sea: 'Waves that break in time with the song.',
+  Drum: 'A big frame drum in the snow, in time with the song. Pattern adds hits, from one per bar to a march.',
+  Input: 'Your input sound, sung by the mouth of the choir, a little like a talk box. It is silent as long as there is no input sound. Draw a Texture curve on Vowel to make a loop speak.'
+};
+exports.sky = {
+  Room: 'A small space. Early sets the first reflections, Shimmer adds an octave above the tail.',
+  Hall: 'A large hall, the most natural choice. Same two controls as Room.',
+  Plate: 'A sheet of metal: dense at once, without a room around it. Density thickens it.',
+  Halo: 'The tail climbs in pitch as it repeats. Interval chooses by how much, from an octave below to an octave plus two octaves above.',
+  Nebula: 'A very large cloud. Smear blurs the attacks, Drift makes the cloud move.',
+  Blossom: 'The tail opens after the sound, like a flower. Bloom is how much, Length how slowly.',
+  Tide: 'Each new sound fades in instead of starting at once. Swell is the time it takes, Dry swell does the same to the direct sound.',
+  Echoes: 'Repeats that run into a reverb. Time and Repeats set the echo.',
+  Geometry: 'A room drawn to scale, with its walls. Shape goes from square to wide, Walls from soft to stone. Listener X and Y move you around in it.'
+};
+exports.families = {
+  Aurora: 'slow and floating', Snow: 'few notes, high, that fall', Fjord: 'low, wide waves', 'Celtic dances': 'jigs, reels, hornpipes, polkas',
+  Lyres: 'drones and Viking rhythms', Hearth: 'lullabies and ballads', Saga: 'driving figures for the screen', Myths: 'calls, rolled chords and glissandos'
+};
+exports.presets = {
+  'Northern lights': 'Choir, cellos and harp under a slow breath. Turn Morph for a second, more open version.',
+  'Cathedral of ice': 'Eight chords for two choirs, with ice falling from the roof.',
+  'Longship': 'Drum and voices that row together. Raise Pattern on layer 1 to go faster.',
+  'Kulning over the fjord': 'A lone call over still strings. Move Distance on layer 1.',
+  'Breath of the glacier': 'The whole sound breathes like one chest. Breathe, in Master, sets how much.',
+  'Harp under the snow': 'A calm harp in a major key, with violins and a little rain.',
+  'Aurora arpeggios': 'Two harps in wide waves over cellos and choir.',
+  'Moonlit harp': 'A harp almost alone. A good place to learn the arpeggio editor.',
+  'Cascades of light': 'Two harps that answer each other: one falls while the other climbs.',
+  'Strings in motion': 'Violins and cellos play two figures at once over long notes.',
+  'Choir in motion': 'A choir that sings an arpeggio, over two held choirs.',
+  'Fiddle on the pass': 'A dance for one fiddle over cellos and wind. Try Sympathy.',
+  'Whistle at dusk': 'An air for the whistle, with harp and distant choir.',
+  'Horns of the north': 'Long horns, busy violins, a drum. Made for a rise.',
+  'Bells under snow': 'A low bell and a bright one, far apart, over the monks.',
+  'Felt and frost': 'A soft felt piano whose phrase changes a little every bar.',
+  'Hall of crystal': 'Held glass and a glass arpeggio over low cellos.',
+  'Longboats at sea': 'A slow fiddle tune over breaking waves, horns and a drum.',
+  'War drums at dawn': 'A deep drum that grows over eight bars, with cellos, horns and monks behind it.',
+  'Whispers in the birches': 'A crowd whispers under shivering violins.',
+  'Hearth and storm': 'Fire inside, wind outside, a harp between the two.',
+  'Sunken strings': 'Slow, dark strings that swell with each chord, with a high choir at the end.',
+  'Throat of the mountain': 'A sung harmonic tune over a drone. Its notes are the steps of the Texture curve on layer 1.',
+  'Ice on the lake': 'Crystals and cracks in a very long tail.',
+  'March of the pines': 'Swelling strings over a steady pulse of low cellos, with a high choir at the end.',
+  'The loop sings': 'The Input voice makes a drum loop speak vowels, and a choir follows its hits.',
+  'Avalanche (turn Morph)': 'Quiet at A, a collapse at B. Turn Morph slowly from one to the other.',
+  'Frozen trip': 'A slow beat, with whispers that fill its silences.',
+  'Lyre of the north': 'A lyre loop under a breathing choir. Choose another arpeggio for the loop.',
+  'Slow filter tide': 'Bright strings, and a slow LFO on the filter that opens and closes them.',
+  'Sample and hold': 'The random LFO steps through a resonant filter, over a heartbeat.',
+  'Plucked chords': 'Violins with no Sustain become plucked strings.',
+  'Choir to play (keys)': 'Two choirs under your fingers.',
+  'Orchestra to play (keys)': 'Violins, cellos and a late choir under your fingers.',
+  'Harp to play (keys)': 'Hold one note: the harp builds the arpeggio on it. Hold several: it plays yours.',
+  'Empty start': 'One plain choir and nothing else. The place to start from zero.'
+};
+exports.shapes = { };

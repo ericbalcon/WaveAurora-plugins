@@ -1,0 +1,18 @@
+WaveAurora for macOS (Intel: macOS 10.13 or later; Apple Silicon: macOS 11 or later)
+
+Run WaveAurora-macOS-Installer.pkg. It installs:
+  /Library/Audio/Plug-Ins/Components/WaveAurora.component   (Audio Unit)
+  /Library/Audio/Plug-Ins/VST3/WaveAurora.vst3              (VST3)
+  /Applications/WaveAurora.app
+The installer is not notarised by Apple:
+  - macOS 14 or earlier: right-click the .pkg > Open, then Open.
+  - macOS 15 or later: double-click it, then System Settings > Privacy & Security > Open Anyway.
+
+Logic Pro
+  - On a software instrument track: AU Instruments > Eric Tripper > WaveAurora.
+  - To make the voices follow another track, pick that track in the Side Chain menu at the top right of the
+    plug-in window, then choose Side chain in the list of input sounds of WaveAurora.
+  - If the plug-in does not appear: Logic > Settings (or Preferences) > Plug-in Manager, select it, then
+    "Reset & Rescan Selection".
+
+User presets: Documents/TripperMusic/WaveAurora/Presets (shared by the plug-ins and the app).

@@ -1,0 +1,375 @@
+name: Build plugins
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+    paths-ignore: [ '**.md', 'docs/**' ]
+  pull_request:
+    branches: [ main ]
+  # GitHub is sometimes out of Apple Silicon machines: run it with mac_runner macos-15-intel to get the universal
+  # installer from an Intel one (auval then checks the Intel half only)
+  workflow_dispatch:
+    inputs:
+      mac_runner: { description: Machine of the Mac build, default: macos-15, type: string }
+      only_mac: { description: Mac jobs only, default: false, type: boolean }
+
+# a new push replaces the build in progress of the same branch
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+# The jobs hand their files over through the cache, not as artifacts: the artifact storage of an account is small and
+# shared by all its repositories, and a full one fails the build. The installers go to a GitHub release (see the last job).
+jobs:
+  tests:
+    if: ${{ !inputs.only_mac }}
+    name: Engine, interface and repository checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the page (fails on old-WebKit features) and compare with the committed one
+        run: |
+          python3 tools/build.py
+          git diff --exit-code plugin/Resources/waveaurora.html web/WaveAurora.html || { echo "::error::generated page differs from the committed one: run python3 tools/build.py"; exit 1; }
+      - name: Never touch the AU caches (Logic would rescan every plug-in)
+        run: |
+          if grep -rn -E "AudioUnitCache|InfoHelper|audiounits.cache" --include=*.yml --include=*.sh --include=*.txt --include=*.md --include=*.py . | grep -v "grep -rn" | grep -v -i "never"; then
+            echo "::error::AU cache deletion found"; exit 1; fi
+      - name: The C++ engine is the translation of web/src/dsp.js
+        run: |
+          npm install --no-save acorn@8 playwright@1
+          node tools/port_dsp.js
+          git diff --exit-code plugin/Source || { echo "::error::web/src/dsp.js changed: run node tools/port_dsp.js"; exit 1; }
+      - name: Native engine vs the page's engine (same random draws), and the analysis of audio files
+        run: |
+          mkdir -p build-tests
+          SRC="tests/engine_test.cpp plugin/Source/WAEngine.cpp plugin/Source/WAEngineGen.cpp plugin/Source/WATables.cpp plugin/Source/TNTape.cpp plugin/Source/TNSky.cpp"
+          g++ -O2 -std=c++17 -Wall -Wextra -Wno-unused-but-set-variable -Werror=return-type -Iplugin/Source $SRC -o build-tests/engine_test &
+          g++ -O1 -g -std=c++17 -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -Iplugin/Source $SRC -o build-tests/engine_asan
+          wait
+          node tests/parity.js build-tests/engine_test
+          node tests/analyse.js build-tests/engine_test
+      - name: Native engine under sanitizers
+        run: node tests/parity.js build-tests/engine_asan
+      - name: Interface in a browser and in plug-in mode (mocked window.__JUCE__)
+        run: |
+          npx playwright install --with-deps chromium
+          node tests/ui_mock.js
+
+  linux:
+    if: ${{ !inputs.only_mac }}
+    name: The plug-in driven like a DAW + pluginval (Linux VST3)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype-dev libfontconfig1-dev libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libglu1-mesa-dev ladspa-sdk xvfb
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DWAVEAURORA_HOST_TEST=ON
+          cmake --build build --parallel 4 --target WaveAuroraHostTest WaveAurora_VST3
+      - name: Host test (start-up sound, notes, side chain, automation, projects, input sounds)
+        run: ./build/WaveAuroraHostTest
+      - name: pluginval strictness 5 (opens the editor)
+        run: |
+          curl -sSfL --retry 3 -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pv.zip
+          xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process --timeout-ms 300000 --validate "$PWD/build/WaveAurora_artefacts/Release/VST3/WaveAurora.vst3"
+          if [ -f ~/.config/TripperMusic/WaveAurora/ui-errors.txt ]; then cat ~/.config/TripperMusic/WaveAurora/ui-errors.txt; echo "::error::script errors in the interface"; exit 1; fi
+
+  windows:
+    if: ${{ !inputs.only_mac }}
+    name: Windows (VST3 + Standalone, x64)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: WebView2 SDK (static loader)
+        shell: pwsh
+        run: nuget install Microsoft.Web.WebView2 -Version 1.0.1901.177 -OutputDirectory "$env:RUNNER_TEMP\webview2"
+
+      - name: Configure
+        shell: pwsh
+        run: cmake -B build -G "Visual Studio 17 2022" -A x64 "-DJUCE_WEBVIEW2_PACKAGE_LOCATION=$env:RUNNER_TEMP\webview2" -DWAVEAURORA_HOST_TEST=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target WaveAurora_VST3 WaveAurora_Standalone WaveAuroraHostTest
+
+      - name: Host test on the MSVC build
+        shell: pwsh
+        run: |
+          foreach ($t in @("WaveAuroraHostTest")) {
+            $exe = (Get-ChildItem -Recurse build -Filter "$t.exe" | Select-Object -First 1).FullName
+            & $exe
+            $code = $LASTEXITCODE; Write-Host "$t exit code: $code"
+            if ($code -ne 0) { Write-Error "$t failed"; exit 1 }
+          }
+
+      - name: Validate the VST3 with pluginval (strictness 5, opens the editor)
+        shell: pwsh
+        run: |
+          # GitHub downloads sometimes answer 504: retry
+          $ok = $false
+          foreach ($u in @("latest/download", "latest/download", "download/v1.0.3", "download/v1.0.2")) {
+            try { Invoke-WebRequest -Uri "https://github.com/Tracktion/pluginval/releases/$u/pluginval_Windows.zip" -OutFile pluginval.zip; $ok = $true; Write-Host "pluginval from $u"; break }
+            catch { Write-Host "download from $u failed, trying again"; Start-Sleep -Seconds 15 }
+          }
+          if (-not $ok) { Write-Error "pluginval could not be downloaded"; exit 1 }
+          Expand-Archive pluginval.zip -DestinationPath pv
+          foreach ($v in @("WaveAurora_artefacts/Release/VST3/WaveAurora.vst3")) {
+            $vst = (Resolve-Path "build/$v").Path
+            $p = Start-Process -FilePath pv/pluginval.exe -ArgumentList "--strictness-level 5 --validate-in-process --timeout-ms 300000 --validate `"$vst`"" -Wait -PassThru -NoNewWindow -RedirectStandardOutput pv.log
+            Get-Content pv.log
+            if ($p.ExitCode -ne 0) { Write-Error "pluginval failed ($($p.ExitCode))"; exit 1 }
+          }
+          $log = "$env:APPDATA\TripperMusic\WaveAurora\ui-errors.txt"
+          if (Test-Path $log) { Get-Content $log; Write-Error "script errors in the interface"; exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $V = (Select-String -Path CMakeLists.txt -Pattern 'project\(WAVEAURORA VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          "WA_VER=$V" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $s = "build/WaveAurora_artefacts/Release"
+          # the interface embedded in the plug-in must be this version's page
+          foreach ($b in @("$s/VST3/WaveAurora.vst3/Contents/x86_64-win/WaveAurora.vst3", "$s/Standalone/WaveAurora.exe")) {
+            $t = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($b))
+            if (-not $t.Contains("WA_VERSION='$V'")) { Write-Error "$b does not embed the $V interface"; exit 1 }
+            Write-Host "$b embeds the interface of version $V"
+          }
+          New-Item -ItemType Directory -Force pkg-vst3, pkg-app | Out-Null
+          Copy-Item -Recurse "$s/VST3/WaveAurora.vst3" pkg-vst3/
+          Copy-Item "$s/Standalone/WaveAurora.exe" pkg-app/
+          Copy-Item docs/INSTALL-Windows.txt pkg-vst3/
+          Copy-Item docs/INSTALL-Windows.txt pkg-app/
+          Compress-Archive -Path pkg-vst3/* -DestinationPath WaveAurora-$V-Windows-VST3.zip
+          Compress-Archive -Path pkg-app/* -DestinationPath WaveAurora-$V-Windows-Standalone.zip
+          New-Item -ItemType Directory -Force dist-win | Out-Null
+          Copy-Item WaveAurora-*-Windows-*.zip dist-win/
+
+      - uses: actions/cache/save@v4
+        with:
+          key: windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist-win
+          enableCrossOsArchive: true
+
+  macos:
+    name: macOS (VST3 + AU + Standalone, universal)
+    runs-on: ${{ inputs.mac_runner || 'macos-15' }}
+    steps:
+      - uses: actions/checkout@v4
+      # Xcode 26 (libc++ 21) makes std::make_exception_ptr call a libc++ function that does not exist before
+      # macOS 26: the plug-in then refuses to load on older Macs (Catalina). Build with the newest Xcode 16.
+      - name: Xcode 16
+        run: |
+          X=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$X" ]; then echo "::error::No Xcode 16 on this runner"; ls -d /Applications/Xcode*.app; exit 1; fi
+          sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+          -DWAVEAURORA_PLUGIN_HOST=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4 --target WaveAurora_VST3 WaveAurora_AU WaveAurora_Standalone
+
+      - name: Collect and ad-hoc sign
+        run: |
+          mkdir -p out
+          for d in VST3/WaveAurora.vst3 AU/WaveAurora.component Standalone/WaveAurora.app; do ditto "build/WaveAurora_artefacts/Release/$d" "out/$(basename "$d")"; done
+          for b in out/*; do codesign --force --deep -s - "$b"; done
+          V=$(grep -E "^project\(WAVEAURORA VERSION" CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
+          [ -n "$V" ] || { echo "::error::version not found in CMakeLists.txt"; exit 1; }
+          echo "WA_VER=$V" >> "$GITHUB_ENV"
+
+      - name: Check universal binaries, Intel minimum macOS, old-macOS symbols, signatures and page version
+        run: |
+          set -e
+          for p in out/*; do
+            b=$(ls "$p"/Contents/MacOS/* | head -1)
+            archs=$(lipo -archs "$b"); echo "$b -> $archs"
+            case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::$b is not universal ($archs)"; exit 1;; esac
+            intel=$(otool -arch x86_64 -l "$b" | grep -E -A4 "LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX" | grep -E "minos|version" | head -1 | awk '{print $2}')
+            echo "  Intel minimum macOS: $intel"
+            if [ "$intel" != "10.13" ]; then echo "::error::$b Intel slice requires macOS $intel, expected 10.13"; exit 1; fi
+            if nm -u -arch x86_64 "$b" | grep -q "from_native_exception_pointer"; then echo "::error::$b uses a libc++ function missing before macOS 26"; exit 1; fi
+            codesign --verify --deep --strict --verbose=2 "$p"
+            if grep -a -q "WA_VERSION='$WA_VER'" "$b"; then echo "  embeds the interface of version $WA_VER"; else echo "::error::$b does not embed the $WA_VER interface"; exit 1; fi
+          done
+
+      - name: Build the installer (.pkg)
+        run: |
+          set -e
+          mkdir -p pkgwork/scripts
+          root() { mkdir -p "pkgwork/$1$2"; ditto "out/$3" "pkgwork/$1$2/$3"; }
+          root au /Library/Audio/Plug-Ins/Components WaveAurora.component
+          root vst3 /Library/Audio/Plug-Ins/VST3 WaveAurora.vst3
+          root app /Applications WaveAurora.app
+          cp tools/postinstall.sh pkgwork/scripts/postinstall && chmod +x pkgwork/scripts/postinstall
+          for c in au vst3 app; do
+            pkgbuild --analyze --root pkgwork/$c pkgwork/$c.plist
+            n=0
+            while /usr/libexec/PlistBuddy -c "Print :$n" pkgwork/$c.plist >/dev/null 2>&1; do
+              /usr/libexec/PlistBuddy -c "Delete :$n:BundleIsRelocatable" pkgwork/$c.plist 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :$n:BundleIsRelocatable bool false" pkgwork/$c.plist
+              n=$((n+1))
+            done
+            echo "$c: $n bundle(s), not relocatable"
+            extra=""; [ $c = au ] && extra="--scripts pkgwork/scripts"
+            pkgbuild --root pkgwork/$c --component-plist pkgwork/$c.plist --identifier com.trippermusic.waveaurora.$c \
+              --version "$WA_VER" --install-location / $extra pkgwork/$c.pkg
+          done
+          sed "s/@VERSION@/$WA_VER/g" tools/distribution.xml > pkgwork/distribution.xml
+          productbuild --distribution pkgwork/distribution.xml --package-path pkgwork WaveAurora-macOS-Installer.pkg
+          mkdir -p pkg && cp WaveAurora-macOS-Installer.pkg docs/INSTALL-macOS.txt pkg/
+          ditto -c -k pkg WaveAurora-macOS-Installer.zip
+
+      - name: Install, then validate the Audio Unit (auval, Apple Silicon and Intel/Rosetta)
+        run: |
+          set -e
+          sudo installer -pkg WaveAurora-macOS-Installer.pkg -target /
+          ls -ld /Library/Audio/Plug-Ins/Components/WaveAurora*.component /Library/Audio/Plug-Ins/VST3/WaveAurora*.vst3 /Applications/WaveAurora.app
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -a | grep -i waveaurora || true
+          auval -strict -v aumu Waur Trip
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then arch -x86_64 auval -strict -v aumu Waur Trip; else echo "::warning::Rosetta is not available on this runner, Intel auval skipped"; fi
+
+      - name: Validate VST3 and AU with pluginval (strictness 5, opens the editor)
+        run: |
+          ok=0
+          for u in latest/download download/v1.0.3 download/v1.0.2; do
+            if curl -sSfL --retry 3 --retry-delay 10 --retry-all-errors -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/$u/pluginval_macOS.zip" && unzip -tq pluginval.zip >/dev/null; then ok=1; echo "pluginval from $u"; break; fi
+          done
+          [ $ok = 1 ] || { echo "::error::pluginval could not be downloaded"; exit 1; }
+          unzip -q pluginval.zip
+          L=/Library/Audio/Plug-Ins
+          for p in $L/VST3/WaveAurora.vst3 $L/Components/WaveAurora.component; do
+            pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 300000 --validate "$p"
+          done
+
+      - name: Host the installed plug-ins like a DAW (host transport, side chain, notes)
+        run: |
+          cmake --build build --config Release --parallel 4 --target WaveAuroraPluginHost
+          host=$(find build -path '*WaveAuroraPluginHost_artefacts*' -name WaveAuroraPluginHost -type f | head -1)
+          L=/Library/Audio/Plug-Ins
+          "$host" $L/Components/WaveAurora.component $L/VST3/WaveAurora.vst3
+
+      - name: Screenshot of the installed app, and script errors of the interface
+        run: |
+          open /Applications/WaveAurora.app
+          sleep 15
+          screencapture -x ui-shot.png || true
+          killall WaveAurora || true
+          f="$HOME/Library/Application Support/TripperMusic/WaveAurora/ui-errors.txt"
+          if [ -f "$f" ]; then cat "$f"; echo "::error::script errors in the interface"; exit 1; fi
+          echo "no interface script error"
+
+      - name: Files for the Intel check and the release
+        run: |
+          mkdir -p dist-mac tool
+          cp WaveAurora-macOS-Installer.zip dist-mac/
+          cp ui-shot.png dist-mac/check-macOS-AppleSilicon.png || true
+          cp build/WaveAuroraPluginHost_artefacts/Release/WaveAuroraPluginHost tool/
+      - uses: actions/cache/save@v4
+        with:
+          key: macos-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            dist-mac
+            tool
+
+  mac-intel:
+    # Logic on Intel Macs: the x86_64 slice runs natively here (no Rosetta on the arm64 runner)
+    name: macOS Intel (installed AU + VST3, x86_64)
+    needs: [ macos ]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          key: macos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: macos-${{ github.run_id }}-
+          path: |
+            dist-mac
+            tool
+          fail-on-cache-miss: true
+      - name: Install the .pkg, auval on Intel
+        run: |
+          set -e
+          uname -m
+          ditto -x -k dist-mac/WaveAurora-macOS-Installer.zip pkgx
+          sudo installer -pkg pkgx/WaveAurora-macOS-Installer.pkg -target /
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -strict -v aumu Waur Trip
+      - name: Host the installed AU and VST3 (x86_64)
+        run: |
+          chmod +x tool/WaveAuroraPluginHost
+          L=/Library/Audio/Plug-Ins
+          ./tool/WaveAuroraPluginHost $L/Components/WaveAurora.component $L/VST3/WaveAurora.vst3
+      - name: The app and its interface on Intel
+        run: |
+          open /Applications/WaveAurora.app
+          sleep 20
+          screencapture -x ui-shot-intel.png || true
+          killall WaveAurora || true
+          f="$HOME/Library/Application Support/TripperMusic/WaveAurora/ui-errors.txt"
+          if [ -f "$f" ]; then cat "$f"; echo "::error::script errors in the interface"; exit 1; fi
+      - run: mkdir -p shot-intel && uname -a > shot-intel/check-macOS-Intel.txt && (cp ui-shot-intel.png shot-intel/check-macOS-Intel.png || true)
+      - uses: actions/cache/save@v4
+        with:
+          key: intel-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shot-intel
+
+  release:
+    # a tag v* publishes a release. Any other build that passes every check replaces one draft, "Test build", that only
+    # the owners of the repository see
+    name: Installers (release or draft)
+    if: ${{ !inputs.only_mac }}
+    needs: [ tests, linux, windows, macos, mac-intel ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          key: windows-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: windows-${{ github.run_id }}-
+          path: dist-win
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          key: macos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: macos-${{ github.run_id }}-
+          path: |
+            dist-mac
+            tool
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          key: intel-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: intel-${{ github.run_id }}-
+          path: shot-intel
+          fail-on-cache-miss: true
+      - name: Attach the files
+        run: |
+          set -e
+          ls -la dist-win dist-mac shot-intel
+          case "$GITHUB_REF" in
+            refs/tags/v*) gh release create "$GITHUB_REF_NAME" --title "WaveAurora ${GITHUB_REF_NAME#v}" --generate-notes dist-win/*.zip dist-mac/*.zip ;;
+            *) for id in $(gh api "repos/$GH_REPO/releases" --jq '.[] | select(.draft and .tag_name == "test-build") | .id'); do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done
+               gh release create test-build --draft --title "Test build ${{ github.run_number }}" --notes "Built from ${{ github.event.pull_request.head.sha || github.sha }}. Every check passed." dist-win/*.zip dist-mac/* shot-intel/* ;;
+          esac
