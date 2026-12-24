@@ -6,3 +6,6 @@ VST3: copy the folder WaveAurora.vst3 to
 Standalone: run WaveAurora.exe from any folder. Audio and MIDI devices: Options, at the top of the window.
 User presets: Documents\TripperMusic\WaveAurora\Presets (shared by the plug-in and the app).
 The interface uses Microsoft Edge WebView2, included in Windows 10 / 11.
+
+The application opens your microphone or audio interface only when you choose Audio input in its list of input
+sounds. It stays muted, against howling, until you untick Mute audio input in Options > Audio/MIDI Settings.

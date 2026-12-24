@@ -58,6 +58,7 @@ public:
     void postToUi (const juce::String& event, const juce::var& payload);
     std::vector<std::pair<juce::String, juce::var>> takeUiMessages();
     std::atomic<bool> restorePending { false };
+    bool listensToInput() const { return listens.load(); } // the side chain, or the audio input of the application
 
     std::atomic<double> editorScale { 0.0 };   // saved with the project
     static constexpr int nativeW = 1600, nativeH = 900;

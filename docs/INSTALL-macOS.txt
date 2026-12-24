@@ -16,3 +16,6 @@ Logic Pro
     "Reset & Rescan Selection".
 
 User presets: Documents/TripperMusic/WaveAurora/Presets (shared by the plug-ins and the app).
+
+The application opens your microphone or audio interface only when you choose Audio input in its list of input
+sounds. It stays muted, against howling, until you untick Mute audio input in Options > Audio/MIDI Settings.

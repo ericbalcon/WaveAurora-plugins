@@ -47,6 +47,7 @@ juce_add_plugin(WaveAurora
     PLUGIN_CODE               Waur
     PRODUCT_NAME              "WaveAurora"
     PLUGIN_NAME               "WaveAurora"
+    ICON_BIG                  "${CMAKE_CURRENT_SOURCE_DIR}/plugin/Resources/icon.png"
     DESCRIPTION               "Nordic choir and soundscape synthesizer"
     FORMATS                   ${WA_FORMATS}
     IS_SYNTH                  TRUE
@@ -71,6 +72,7 @@ target_sources(WaveAurora PRIVATE
     plugin/Source/WAUserFile.cpp
     plugin/Source/PluginProcessor.cpp
     plugin/Source/PluginEditor.cpp)
+target_sources(WaveAurora_Standalone PRIVATE plugin/Source/StandaloneApp.cpp)
 target_include_directories(WaveAurora PRIVATE plugin/Source)
 target_compile_definitions(WaveAurora PUBLIC
     JUCE_USE_CURL=0
@@ -78,6 +80,7 @@ target_compile_definitions(WaveAurora PUBLIC
     JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_REPORT_APP_USAGE=0
     JUCE_WEB_BROWSER=1
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1
     JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1)
 if(MSVC)
     target_compile_options(WaveAurora PRIVATE /utf-8)
