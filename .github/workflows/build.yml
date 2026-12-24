@@ -272,6 +272,8 @@ jobs:
           sleep 15
           screencapture -x ui-shot.png || true
           killall WaveAurora || true
+          grep -q 'name="pageLoaded" val="1"' "$HOME/Library/Application Support/WaveAurora.settings" || { echo "::error::the interface did not load in the app"; cat "$HOME/Library/Application Support/WaveAurora.settings"; exit 1; }
+          echo "the interface has loaded in the app"
           f="$HOME/Library/Application Support/TripperMusic/WaveAurora/ui-errors.txt"
           if [ -f "$f" ]; then cat "$f"; echo "::error::script errors in the interface"; exit 1; fi
           echo "no interface script error"
@@ -324,6 +326,8 @@ jobs:
           sleep 20
           screencapture -x ui-shot-intel.png || true
           killall WaveAurora || true
+          grep -q 'name="pageLoaded" val="1"' "$HOME/Library/Application Support/WaveAurora.settings" || { echo "::error::the interface did not load in the app"; cat "$HOME/Library/Application Support/WaveAurora.settings"; exit 1; }
+          echo "the interface has loaded in the app"
           f="$HOME/Library/Application Support/TripperMusic/WaveAurora/ui-errors.txt"
           if [ -f "$f" ]; then cat "$f"; echo "::error::script errors in the interface"; exit 1; fi
       - run: mkdir -p shot-intel && uname -a > shot-intel/check-macOS-Intel.txt && (cp ui-shot-intel.png shot-intel/check-macOS-Intel.png || true)

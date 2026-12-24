@@ -37,7 +37,8 @@ public:
         if (juce::Desktop::getInstance().getDisplays().displays.isEmpty()) { quit(); return; }
         auto* settings = properties.getUserSettings();
         // The window first, the audio a moment later: macOS asks for the microphone, and waits for the answer, even to play
-        // through a device that merely has inputs (an audio interface). The user then sees what is asking.
+        // through a device that merely has inputs (an audio interface). The page itself needs
+        // this thread to load, so the audio also waits for it.
         wanted = findSetup (*settings);
         const juce::XmlElement none ("DEVICESETUP");
         settings->setValue (setupKey, &none);
@@ -45,7 +46,7 @@ public:
             juce::LookAndFeel::getDefaultLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId), settings, false);
         settings->setValue (setupKey, wanted.get());
         window->setVisible (true);
-        startTimer (1500);
+        startTimerHz (5);
     }
 
     void shutdown() override
@@ -99,17 +100,24 @@ private:
     {
         auto* settings = properties.getUserSettings();
         wanted = nullptr;
+        settings->setValue ("pageLoaded", loadedAt > 0); // for the build's checks
+        properties.saveIfNeeded();                       // now: a question of macOS may hold what follows
         window->pluginHolder->reloadAudioDeviceState (true, {}, nullptr);
         // unless the user changes it, the next launch looks for the system's output again
         if (auto xml = window->getDeviceManager().createStateXml(); ! chosenByUser && xml != nullptr)
             for (auto* key : { setupKey, autoSetupKey }) settings->setValue (key, xml.get()); // both now: a crash must not look like a choice
-        startTimerHz (5);
     }
 
     void timerCallback() override
     {
-        if (wanted != nullptr) { startAudio(); return; }
         auto* p = dynamic_cast<WAProcessor*> (window->getAudioProcessor()); // another one after "Reset to default state"
+        if (wanted != nullptr)
+        {   // a second after the page has loaded, for its pictures; after ten seconds in any case
+            ++ticks;
+            if (loadedAt == 0 && p != nullptr && p->pageLoaded.load()) loadedAt = ticks;
+            if (ticks >= 50 || (loadedAt > 0 && ticks >= loadedAt + 5)) startAudio();
+            return;
+        }
         const bool want = p != nullptr && p->listensToInput();
         if (want == listening) return;
         listening = want;
@@ -153,6 +161,7 @@ private:
     juce::ApplicationProperties properties;
     std::unique_ptr<juce::StandaloneFilterWindow> window;
     std::unique_ptr<juce::XmlElement> wanted; // until the audio starts
+    int ticks = 0, loadedAt = 0;
     bool chosenByUser = false, listening = false, opened = false;
 };
 }
